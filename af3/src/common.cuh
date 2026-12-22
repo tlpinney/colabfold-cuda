@@ -235,6 +235,11 @@ inline bool qPackedOn(int n) {
   static const int lo = getenv("AF3_Q_PACKED") ? atoi(getenv("AF3_Q_PACKED")) : 1089;
   return lo > 0 && n >= lo && n >= 961 && n <= 1408 && (n & 7) == 0 && ((n + 63) / 64) % 4 != 1 && ((n % 64) == 0 || (n % 64) > 32);
 }
+// 16-bit head-major packed Q (SW64): SXM 700W OB0 R10 ABBA (0/6 .cif diffs): 1,400 -21.20 ms (-22.85 ms trunk), 1,200 flat.
+inline bool q16PackedOn(int n) {
+  static const int lo = getenv("AF3_Q16_PACKED") ? atoi(getenv("AF3_Q16_PACKED")) : 1281;
+  return lo > 0 && n >= lo && n >= 961 && n <= 1408 && (n & 7) == 0 && ((n + 63) / 64) % 4 != 1;
+}
 // (fable #664c: L2 eviction hints on the packed Q reader - AF3_Q_HINT 0 off, 1 (default) Q requests evict_first,
 // 2 = 1 + bias requests evict_last; #670: AF3_Q_ORDER 0 off, 1 (default) head-major item order; see streamRows8_4x4K in flash90.cuh)
 inline int qHintMode() { static const int v = getenv("AF3_Q_HINT") ? atoi(getenv("AF3_Q_HINT")) : 1; return v < 0 ? 0 : (v > 2 ? 2 : v); }
