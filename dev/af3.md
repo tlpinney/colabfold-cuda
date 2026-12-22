@@ -5994,3 +5994,19 @@ same binary toggled `AF3_Q16_PACKED=0` vs `1089`, symmetric ABBA (`stock1 → q1
 
 - **1,400 tokens (16-bit):** trunk `7697.90 → 7675.05 ms` (**`-22.85 ms`**), total `9418.48 → 9397.28 ms` (**`-21.20 ms`**, `-0.23%`), `0/6` `.cif` files differ (`cmp -s`).
 - **1,400 tokens (8-bit sanity):** untouched (`!useFp8` gated), `0/6` `.cif` files differ.
+
+## `fl90::streamRows16_4x4K` `bHint` hoist + `QPK16` `L2::evict_first`
+
+Hoisted `p.bHint` out of `fl90::streamRows16_4x4K`'s inner `t`-loop
+(matching C216's `streamRows8_4x4K` `bHintK` hoist) and added
+`L2::evict_first` (`AF3_Q16_HINT`, default `1`, `0` disables) inside
+`if constexpr (QPK)` for 1-use packed 16-bit Q TMA loads in the
+multi-producer `pt == 64` path (`QPK=false` untouched).
+
+H100 SXM 80GB 700W, OB0 R10 on C220 (`80a6753c`), `--approx=2 --no-fp8`,
+symmetric 3-arm ABBA (`stock1 → hoist1 → both1 → both2 → hoist2 → stock2`), warm mean of Calls 2–3:
+
+- **1,400 tokens (16-bit):**
+  - `bHint` hoist only (`AF3_Q16_HINT=0`): trunk `7596.93 → 7585.35 ms` (**`-11.58 ms`**), total `9309.05 → 9293.38 ms` (**`-15.68 ms`**), `0/6` `.cif` diffs.
+  - `bHint` hoist + `QPK16 evict_first` (`AF3_Q16_HINT=1`): trunk `7596.93 → 7582.55 ms` (**`-14.38 ms`**), total `9309.05 → 9291.63 ms` (**`-17.43 ms`**), `0/6` `.cif` diffs.
+- **1,000 tokens (16-bit):** `0/6` `.cif` diffs, flat when warm (`-3.5 ms` vs `stock2`).
