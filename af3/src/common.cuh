@@ -238,6 +238,7 @@ inline bool qPackedOn(int n) {
 // (fable #664c: L2 eviction hints on the packed Q reader - AF3_Q_HINT 0 off, 1 (default) Q requests evict_first,
 // 2 = 1 + bias requests evict_last; #670: AF3_Q_ORDER 0 off, 1 (default) head-major item order; see streamRows8_4x4K in flash90.cuh)
 inline int qHintMode() { static const int v = getenv("AF3_Q_HINT") ? atoi(getenv("AF3_Q_HINT")) : 1; return v < 0 ? 0 : (v > 2 ? 2 : v); }
+inline int q16HintMode() { static const int v = getenv("AF3_Q16_HINT") ? atoi(getenv("AF3_Q16_HINT")) : 1; return v != 0 ? 1 : 0; }
 inline int qOrderMode() { static const int v = getenv("AF3_Q_ORDER") ? atoi(getenv("AF3_Q_ORDER")) : 1; return v != 0 ? 1 : 0; }
 // (fable #673: L2 evict_last on the bias requests of the pair attention stream kernels - AF3_B_HINT bit 0 = the 16-bit
 // kernels streamRows16_4x4K / 4x3K; bit 2 = the 8-bit streamRows8_4x4K up to 1,088 keys (opt-in: SXM R10 800 +2.76 ms 2/8,
