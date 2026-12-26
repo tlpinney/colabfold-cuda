@@ -260,16 +260,16 @@ inline bool s16Hole() {
   static const int v = getenv("AF3_S16_HOLE") ? atoi(getenv("AF3_S16_HOLE")) : -1;
   return v >= 0 ? v != 0 : !lfmath::allowApprox2();
 }
-// (off-grid, claude q270 / q276, 2026-12-20) AF3_S16_LO: the lower bound of the 16-bit stream window, 401 at level 2 (577
-// below, the 600 window's own bound), where the mixed (odd query tiles) and generic flash90K forms ran instead - GH200, C157 +
+// (off-grid, claude q270 / q276, 2026-12-20) AF3_S16_LO: the lower bound of the 16-bit stream window, 401 at --approx>=1 (577
+// in plain --no-fp8, the 600 window's own bound), where the mixed (odd query tiles) and generic flash90K forms ran instead - GH200, C157 +
 // the stream gates above, 16a2 single-sequence crops, R2 S1, 2-pass trunk: 440 171.1 -> 154.6 ms (-10%), 449 195.3 -> 171.0
 // (-12%), 463 201.1 -> 178.5, 480 214.2 -> 189.9, 520 249.5 -> 231.6 (-7%), 560 300.2 -> 265.9, 575 316.9 -> 277.0 (-13%);
-// 0 warnings; 600 the same bytes. 401, not 385: at the 400 benchmark length the stream form is level and would change its
-// bytes (AF3_S16_LO=385 tries it). Level 2 only: the stream forms there are a kernel swap timed and checked at --approx=2.
-// AF3_S16_LO=577: the old window
+// H100 SXM C290 16a1 R10 S5 T200: 448 -10.9%, 500 -12.9%, 560 -12.8%; 0 warnings; 600 the same bytes.
+// 401, not 385: at the 400 benchmark length the stream form is level and would change its bytes (AF3_S16_LO=385 tries it).
+// Plain --no-fp8 keeps 577 and its exact bytes. AF3_S16_LO=577: the old window
 inline int s16StreamLo() {
   static const int env = getenv("AF3_S16_LO") ? std::max(385, atoi(getenv("AF3_S16_LO"))) : 0;
-  return env ? env : (lfmath::allowApprox2() ? 401 : 577);
+  return env ? env : (lfmath::allowApprox() ? 401 : 577);
 }
 // (below the 600 window the resident / mixed 8-bit forms step aside for the stream forms, as they do at 400)
 inline bool s8LoWin(int n) { return s8NewRange(n) && n <= 576; }
