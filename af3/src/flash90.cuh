@@ -254,11 +254,11 @@ inline bool long4x2Enabled() {
 }
 // (off-grid, 2026-12-20) The keepKV carve-out at 705..768 tokens in the 16-bit stream window dated from a measurement at
 // other lengths; the stream forms are 13-17% of the trunk faster there (GH200, C156, --approx=2 --no-fp8, two passes: 720 tokens
-// 367 -> 317 ms, 760 419 -> 351 ms). Gone at level 2 (the arm it was measured in: plain and --approx=1 jobs keep it and their
-// bytes); AF3_S16_HOLE=1 keeps it, =0 removes it at every level
+// 367 -> 317 ms, 760 419 -> 351 ms; H100 SXM, C290, --approx=1 --no-fp8: 720 -15.9%, 750 -15.6%, 768 -17.7%). Gone at --approx>=1
+// (plain --no-fp8 keeps it and its exact bytes); AF3_S16_HOLE=1 keeps it, =0 removes it at every level
 inline bool s16Hole() {
   static const int v = getenv("AF3_S16_HOLE") ? atoi(getenv("AF3_S16_HOLE")) : -1;
-  return v >= 0 ? v != 0 : !lfmath::allowApprox2();
+  return v >= 0 ? v != 0 : !lfmath::allowApprox();
 }
 // (off-grid, claude q270 / q276, 2026-12-20) AF3_S16_LO: the lower bound of the 16-bit stream window, 401 at level 2 (577
 // below, the 600 window's own bound), where the mixed (odd query tiles) and generic flash90K forms ran instead - GH200, C157 +
