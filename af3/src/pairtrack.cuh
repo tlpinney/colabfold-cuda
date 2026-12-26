@@ -2758,7 +2758,7 @@ void pairUpdates(float* pair, const float* mask, int n, int C, const std::string
     static const int toutTin16Env = getenv("AF3_TOUT_TIN16") ? atoi(getenv("AF3_TOUT_TIN16")) : -1;
     static const int toutTin16_3wgEnv = getenv("AF3_TOUT_TIN16_3WG") ? atoi(getenv("AF3_TOUT_TIN16_3WG")) : -1;
     static const int toutTin16MinNEnv = getenv("AF3_TOUT_TIN16_MINN") ? atoi(getenv("AF3_TOUT_TIN16_MINN")) : -1;
-    const int toutTin16MinN = toutTin16MinNEnv >= 0 ? toutTin16MinNEnv : (tout90::tt16HaccOn() && pTrim16On(n) ? 512 : 769);
+    const int toutTin16MinN = toutTin16MinNEnv >= 0 ? toutTin16MinNEnv : (tout90::tt16HaccOn() && pTrim16On(n) ? 512 : 640);
     static const bool tin16P16Ok = !(getenv("TIN90_P16") && !atoi(getenv("TIN90_P16")));
     static const bool tin16_3wgFlagsOk =
         tin3Env8 && tinFoldEnv8 &&
@@ -2768,7 +2768,7 @@ void pairUpdates(float* pair, const float* mask, int n, int C, const std::string
         !(getenv("AF3_TOUT_FOLD") && !atoi(getenv("AF3_TOUT_FOLD")));
     const bool toutTin16_3wgOn = (toutTin16_3wgEnv >= 0 ? toutTin16_3wgEnv != 0 : (tri90::smCount() >= 132 && n >= toutTin16MinN)) &&
                                  (toutTin16Env != 0) && tin16P16Ok && tin16_3wgFlagsOk;
-    // toutgTin90K16 (2-WG) wins on 114-SM PCIe; on >=132-SM H100 SXM, shared-slot 3-WG toutgTin90K16_3WG wins >=769 (800..1400) in both 16p & 16a!
+    // toutgTin90K16 (2-WG) wins on 114-SM PCIe; on >=132-SM H100 SXM, shared-slot 3-WG toutgTin90K16_3WG wins >=640 (640..1400 in 16p & 16a1, >=512 in 16a2 with tt16Hacc+pTrim16)!
     const bool toutTin16On = (toutTin16Env >= 0 ? toutTin16Env != 0 : (tri90::smCount() < 132)) && tin16P16Ok;
     if ((toutTin16_3wgOn || toutTin16On) && hopperKernels() && PAIR16 && bf16Tensor() && !fp8TriHopper() && !fp8Tensor() &&
         C == 128 && !mg::splitting(pair) && !RESIDUAL_INTO && !RESIDUAL_UNTRANSPOSED && !releaseBetween &&
