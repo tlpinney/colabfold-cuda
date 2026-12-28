@@ -16,6 +16,9 @@ namespace tk90 {
 #ifndef LF_TOK_R400
 #define LF_TOK_R400 1                    // (with --approx at 385 to 400 tokens: tok90r400.cuh, one block an SM)
 #endif
+#ifndef LF_TOK90_GATE_H2
+#define LF_TOK90_GATE_H2 0
+#endif
 #if defined(LF_AF3_MAIN_TU)
 inline LF_TLS bool TOK90_BIASPRE = false;
 inline LF_TLS float TOK90_E8 = 0.f;
@@ -264,6 +267,21 @@ FL90_DEVI void tokCheckApproxOvf(__half2 peaks, float l0, float l1, int i0, int 
     const bool bad0 = (i0 < n) && ((pc & 0x00008000u) || !isfinite(l0) || !(l0 > 0.f));
     const bool bad1 = (i1 < n) && ((pc & 0x80000000u) || !isfinite(l1) || !(l1 > 0.f));
     if ((bad0 || bad1) && pvOvf) atomicExch(pvOvf, 1u);
+  }
+}
+template <bool APPROX>
+FL90_DEVI float2 tokSig2(__half2 g) {
+  if constexpr (LF_TOK90_GATE_H2 != 0 && APPROX) {
+    const __half2 hHalf = __float2half2_rn(0.5f);
+    uint32_t t;
+    asm("tanh.approx.f16x2 %0, %1;\n" : "=r"(t) : "r"(asU32(__hmul2(g, hHalf))));
+    return __half22float2(__hfma2(asH2(t), hHalf, hHalf));
+  } else {
+    const float2 f = __half22float2(g);
+    float t0, t1;
+    asm("tanh.approx.f32 %0, %1;\n" : "=f"(t0) : "f"(0.5f * f.x));
+    asm("tanh.approx.f32 %0, %1;\n" : "=f"(t1) : "f"(0.5f * f.y));
+    return make_float2(fmaf(0.5f, t0, 0.5f), fmaf(0.5f, t1, 0.5f));
   }
 }
 FL90_DEVI void mmaO_H(uint32_t (&d)[8], const uint32_t* a, uint64_t b) {
@@ -2356,16 +2374,15 @@ __global__ void __launch_bounds__(384, 2) tok90R3FullK(const __grid_constant__ P
 #pragma unroll
   for (int et = 0; et < 6; ++et) {
     const int e = et * 8 + tig * 2;
-    const float2 a = __half22float2(asH2(ga[et])), b = __half22float2(asH2(gb[et]));
+    const float2 sa = tokSig2<APPROX>(asH2(ga[et])), sb = tokSig2<APPROX>(asH2(gb[et]));
     float op0, op1, op2, op3; acc.load4(et, op0, op1, op2, op3);
-    auto sg = [](float v) { float th; asm("tanh.approx.f32 %0, %1;\n" : "=f"(th) : "f"(0.5f * v)); return fmaf(0.5f, th, 0.5f); };
     if constexpr (E8) {
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
     } else {
       const int ex = e ^ ((g & 4) << 1);
-      *reinterpret_cast<half2*>(Ys + g * D + ex) = __floats2half2_rn(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<half2*>(Ys + (g + 8) * D + ex) = __floats2half2_rn(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+      *reinterpret_cast<half2*>(Ys + g * D + ex) = __floats2half2_rn(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<half2*>(Ys + (g + 8) * D + ex) = __floats2half2_rn(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
     }
   }
   __syncwarp();
@@ -2713,16 +2730,15 @@ __global__ void __launch_bounds__(512, 1) tok90R4OneWaveK(const __grid_constant_
 #pragma unroll
   for (int et = 0; et < 6; ++et) {
     const int e = et * 8 + tig * 2;
-    const float2 a = __half22float2(asH2(ga[et])), b = __half22float2(asH2(gb[et]));
+    const float2 sa = tokSig2<APPROX>(asH2(ga[et])), sb = tokSig2<APPROX>(asH2(gb[et]));
     float op0, op1, op2, op3; acc.load4(et, op0, op1, op2, op3);
-    auto sg = [](float v) { float th; asm("tanh.approx.f32 %0, %1;\n" : "=f"(th) : "f"(0.5f * v)); return fmaf(0.5f, th, 0.5f); };
     if constexpr (E8) {
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
     } else {
       const int ex = e ^ ((g & 4) << 1);
-      *reinterpret_cast<half2*>(Ys + g * D + ex) = __floats2half2_rn(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<half2*>(Ys + (g + 8) * D + ex) = __floats2half2_rn(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+      *reinterpret_cast<half2*>(Ys + g * D + ex) = __floats2half2_rn(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<half2*>(Ys + (g + 8) * D + ex) = __floats2half2_rn(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
     }
   }
   __syncwarp();
@@ -3075,16 +3091,15 @@ __global__ void __launch_bounds__(384, 1) tok90L112K(const __grid_constant__ R2T
 #pragma unroll
   for (int et = 0; et < 6; ++et) {
     const int e = et * 8 + tig * 2;
-    const float2 a = __half22float2(asH2(ga[et])), b2 = __half22float2(asH2(gb[et]));
+    const float2 sa = tokSig2<APPROX>(asH2(ga[et])), sb = tokSig2<APPROX>(asH2(gb[et]));
     float op0, op1, op2, op3; acc.load4(et, op0, op1, op2, op3);
-    auto sg = [](float v) { float th; asm("tanh.approx.f32 %0, %1;\n" : "=f"(th) : "f"(0.5f * v)); return fmaf(0.5f, th, 0.5f); };
     if constexpr (E8) {
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sg(b2.x), op3 * inv1 * sg(b2.y));
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
     } else {
       const int ex = e ^ ((g & 4) << 1);
-      *reinterpret_cast<half2*>(Ys + g * D + ex) = __floats2half2_rn(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<half2*>(Ys + (g + 8) * D + ex) = __floats2half2_rn(op2 * inv1 * sg(b2.x), op3 * inv1 * sg(b2.y));
+      *reinterpret_cast<half2*>(Ys + g * D + ex) = __floats2half2_rn(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<half2*>(Ys + (g + 8) * D + ex) = __floats2half2_rn(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
     }
   }
   __syncwarp();
@@ -3861,16 +3876,15 @@ __global__ void __launch_bounds__(Lay2x2<PIPE>::THREADS, 1) tok90_2x2K(const __g
 #pragma unroll
     for (int et = 0; et < 6; ++et) {
       const int e = et * 8 + tig * 2;
-      const float2 a = __half22float2(asH2(ga[et])), b = __half22float2(asH2(gb[et]));
+      const float2 sa = tokSig2<APPROX>(asH2(ga[et])), sb = tokSig2<APPROX>(asH2(gb[et]));
       float op0, op1, op2, op3; acc.load4(et, op0, op1, op2, op3);
-      auto sg = [](float v) { float th; asm("tanh.approx.f32 %0, %1;\n" : "=f"(th) : "f"(0.5f * v)); return fmaf(0.5f, th, 0.5f); };
       if constexpr (E8) {
-        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
         continue;
       }
-      *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+      *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
     }
     __syncwarp();
     if constexpr (E8) {
@@ -4157,17 +4171,16 @@ __global__ void __launch_bounds__(Lay5Wg::THREADS, 1) tok90_5wgK(const __grid_co
 #pragma unroll
     for (int et = 0; et < 6; ++et) {
       const int e = et * 8 + tig * 2;
-      const float2 a = __half22float2(*reinterpret_cast<const half2*>(Gs + ql * D + e));
-      const float2 b = __half22float2(*reinterpret_cast<const half2*>(Gs + (ql + 8) * D + e));
+      const float2 sa = tokSig2<APPROX>(*reinterpret_cast<const half2*>(Gs + ql * D + e));
+      const float2 sb = tokSig2<APPROX>(*reinterpret_cast<const half2*>(Gs + (ql + 8) * D + e));
       float op0, op1, op2, op3; acc.load4(et, op0, op1, op2, op3);
-      auto sg = [](float v) { float th; asm("tanh.approx.f32 %0, %1;\n" : "=f"(th) : "f"(0.5f * v)); return fmaf(0.5f, th, 0.5f); };
       if constexpr (E8) {
-        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
         continue;
       }
-      *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+      *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
     }
     __syncwarp();
     if constexpr (E8) {
@@ -4640,17 +4653,16 @@ __global__ void __launch_bounds__(Lay6Wg::THREADS, 1) tok90_6wgK(const __grid_co
 #pragma unroll
     for (int et = 0; et < 6; ++et) {
       const int e = et * 8 + tig * 2;
-      const float2 a = __half22float2(*reinterpret_cast<const half2*>(gRow0 + e));
-      const float2 b = __half22float2(*reinterpret_cast<const half2*>(gRow1 + e));
+      const float2 sa = tokSig2<APPROX>(*reinterpret_cast<const half2*>(gRow0 + e));
+      const float2 sb = tokSig2<APPROX>(*reinterpret_cast<const half2*>(gRow1 + e));
       float op0, op1, op2, op3; acc.load4(et, op0, op1, op2, op3);
-      auto sg = [](float v) { float th; asm("tanh.approx.f32 %0, %1;\n" : "=f"(th) : "f"(0.5f * v)); return fmaf(0.5f, th, 0.5f); };
       if constexpr (E8) {
-        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
         continue;
       }
-      *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+      *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
     }
     __syncwarp();
     if constexpr (E8) {
@@ -5040,17 +5052,16 @@ __global__ void __launch_bounds__(Lay7Wg::THREADS, 1) tok90_7wg600K(const __grid
 #pragma unroll
   for (int et = 0; et < 6; ++et) {
     const int e = et * 8 + tig * 2;
-    const float2 a = __half22float2(__ldg(reinterpret_cast<const half2*>(gRow0 + e)));
-    const float2 b = __half22float2(__ldg(reinterpret_cast<const half2*>(gRow1 + e)));
+    const float2 sa = tokSig2<APPROX>(__ldg(reinterpret_cast<const half2*>(gRow0 + e)));
+    const float2 sb = tokSig2<APPROX>(__ldg(reinterpret_cast<const half2*>(gRow1 + e)));
     float op0, op1, op2, op3; acc.load4(et, op0, op1, op2, op3);
-    auto sg = [](float v) { float th; asm("tanh.approx.f32 %0, %1;\n" : "=f"(th) : "f"(0.5f * v)); return fmaf(0.5f, th, 0.5f); };
     if constexpr (E8) {
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
       continue;
     }
-    *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-    *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+    *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+    *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
   }
   __syncwarp();
   if constexpr (E8) {
@@ -5453,17 +5464,16 @@ __global__ void __launch_bounds__(Lay7Wg60::THREADS, 1) tok90_7wgCoverK(const __
 #pragma unroll
   for (int et = 0; et < 6; ++et) {
     const int e = et * 8 + tig * 2;
-    const float2 a = __half22float2(*reinterpret_cast<const half2*>(gRow0 + e));
-    const float2 b = __half22float2(*reinterpret_cast<const half2*>(gRow1 + e));
+    const float2 sa = tokSig2<APPROX>(*reinterpret_cast<const half2*>(gRow0 + e));
+    const float2 sb = tokSig2<APPROX>(*reinterpret_cast<const half2*>(gRow1 + e));
     float op0, op1, op2, op3; acc.load4(et, op0, op1, op2, op3);
-    auto sg = [](float v) { float th; asm("tanh.approx.f32 %0, %1;\n" : "=f"(th) : "f"(0.5f * v)); return fmaf(0.5f, th, 0.5f); };
     if constexpr (E8) {
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
       continue;
     }
-    *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-    *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+    *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+    *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
   }
   __syncwarp();
   if constexpr (E8) {
@@ -5767,17 +5777,16 @@ __global__ void __launch_bounds__(Lay5s1q::THREADS, 1) tok90_5s1qK(const __grid_
 #pragma unroll
   for (int et = 0; et < 6; ++et) {
     const int e = et * 8 + tig * 2;
-    const float2 a = __half22float2(*reinterpret_cast<const half2*>(Gs + ql * D + e));
-    const float2 b = __half22float2(*reinterpret_cast<const half2*>(Gs + (ql + 8) * D + e));
+    const float2 sa = tokSig2<APPROX>(*reinterpret_cast<const half2*>(Gs + ql * D + e));
+    const float2 sb = tokSig2<APPROX>(*reinterpret_cast<const half2*>(Gs + (ql + 8) * D + e));
     float op0, op1, op2, op3; acc.load4(et, op0, op1, op2, op3);
-    auto sg = [](float v) { float th; asm("tanh.approx.f32 %0, %1;\n" : "=f"(th) : "f"(0.5f * v)); return fmaf(0.5f, th, 0.5f); };
     if constexpr (E8) {
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
       continue;
     }
-    *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-    *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+    *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+    *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
   }
   __syncwarp();
   if constexpr (E8) {
@@ -6140,17 +6149,16 @@ __global__ void __launch_bounds__(Lay5sM32::THREADS, 1) tok90_m32K(const __grid_
 #pragma unroll
   for (int et = 0; et < 6; ++et) {
     const int e = et * 8 + tig * 2;
-    const float2 a = __half22float2(*reinterpret_cast<const half2*>(Gs + ql * D + e));
-    const float2 b = __half22float2(*reinterpret_cast<const half2*>(Gs + (ql + 8) * D + e));
+    const float2 sa = tokSig2<APPROX>(*reinterpret_cast<const half2*>(Gs + ql * D + e));
+    const float2 sb = tokSig2<APPROX>(*reinterpret_cast<const half2*>(Gs + (ql + 8) * D + e));
     float op0, op1, op2, op3; acc.load4(et, op0, op1, op2, op3);
-    auto sg = [](float v) { float th; asm("tanh.approx.f32 %0, %1;\n" : "=f"(th) : "f"(0.5f * v)); return fmaf(0.5f, th, 0.5f); };
     if constexpr (E8) {
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
       continue;
     }
-    *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-    *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+    *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+    *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
   }
   __syncwarp();
   if constexpr (E8) {
@@ -6489,17 +6497,16 @@ __global__ void __launch_bounds__(Lay5s2q::THREADS, 1) tok90_5s2qK(const __grid_
 #pragma unroll
     for (int et = 0; et < 6; ++et) {
       const int e = et * 8 + tig * 2;
-      const float2 a = __half22float2(*reinterpret_cast<const half2*>(Gs + ql * D + e));
-      const float2 b = __half22float2(*reinterpret_cast<const half2*>(Gs + (ql + 8) * D + e));
+      const float2 sa = tokSig2<APPROX>(*reinterpret_cast<const half2*>(Gs + ql * D + e));
+      const float2 sb = tokSig2<APPROX>(*reinterpret_cast<const half2*>(Gs + (ql + 8) * D + e));
       float op0, op1, op2, op3; acc.load4(et, op0, op1, op2, op3);
-      auto sg = [](float v) { float th; asm("tanh.approx.f32 %0, %1;\n" : "=f"(th) : "f"(0.5f * v)); return fmaf(0.5f, th, 0.5f); };
       if constexpr (E8) {
-        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
         continue;
       }
-      *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+      *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
     }
     __syncwarp();
     if constexpr (E8) {
@@ -6876,17 +6883,16 @@ __global__ void __launch_bounds__(Lay5s3q_T<BIAS_E8>::THREADS, 1) tok90_5s3qK(co
 #pragma unroll
     for (int et = 0; et < 6; ++et) {
       const int e = et * 8 + tig * 2;
-      const float2 a = __half22float2(*reinterpret_cast<const half2*>(Gs + ql * D + e));
-      const float2 b = __half22float2(*reinterpret_cast<const half2*>(Gs + (ql + 8) * D + e));
+      const float2 sa = tokSig2<APPROX>(*reinterpret_cast<const half2*>(Gs + ql * D + e));
+      const float2 sb = tokSig2<APPROX>(*reinterpret_cast<const half2*>(Gs + (ql + 8) * D + e));
       float op0, op1, op2, op3; acc.load4(et, op0, op1, op2, op3);
-      auto sg = [](float v) { float th; asm("tanh.approx.f32 %0, %1;\n" : "=f"(th) : "f"(0.5f * v)); return fmaf(0.5f, th, 0.5f); };
       if constexpr (E8) {
-        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + g * D + e) = pack_e4m3x2(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+        *reinterpret_cast<uint16_t*>(reinterpret_cast<uint8_t*>(Ys) + (g + 8) * D + e) = pack_e4m3x2(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
         continue;
       }
-      *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sg(a.x), op1 * inv0 * sg(a.y));
-      *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sg(b.x), op3 * inv1 * sg(b.y));
+      *reinterpret_cast<half2*>(Ys + g * D + e) = __floats2half2_rn(op0 * inv0 * sa.x, op1 * inv0 * sa.y);
+      *reinterpret_cast<half2*>(Ys + (g + 8) * D + e) = __floats2half2_rn(op2 * inv1 * sb.x, op3 * inv1 * sb.y);
     }
     __syncwarp();
     if constexpr (E8) {
